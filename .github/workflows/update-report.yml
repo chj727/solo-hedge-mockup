@@ -1,0 +1,40 @@
+name: Update report prices
+
+# Tue-Sat 07:20 KST, after each Korean trading day. Only report.html is changed.
+on:
+  schedule:
+    - cron: '20 22 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: update-report
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Update prices and republish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          asof() { grep -oE '"asof":[0-9]+' report.html; }
+          before=$(asof)
+          node market-update.cjs report.html
+          after=$(asof)
+          if [ "$EVENT" = schedule ] && [ "$before" = "$after" ]; then
+            echo "No new trading day"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add report.html
+          git commit -m "Update prices to ${after#*:}"
+          git push
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
